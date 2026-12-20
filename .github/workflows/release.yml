@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   publish:
@@ -70,18 +71,9 @@ jobs:
       - name: Check marketplace secrets
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
-          MISSING=0
           if [[ -z "$VSCE_PAT" ]]; then
             echo "Missing repository secret: VSCE_PAT"
-            MISSING=1
-          fi
-          if [[ -z "$OVSX_PAT" ]]; then
-            echo "Missing repository secret: OVSX_PAT"
-            MISSING=1
-          fi
-          if [[ "$MISSING" -ne 0 ]]; then
             exit 1
           fi
 
@@ -91,9 +83,7 @@ jobs:
         run: npx @vscode/vsce publish --packagePath "$VSIX_FILE"
 
       - name: Publish to Open VSX
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx ovsx publish "$VSIX_FILE"
+        run: npx ovsx publish --trusted-publishing "$VSIX_FILE"
 
       - name: Attach VSIX to GitHub Release
         env:
