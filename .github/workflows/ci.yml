@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check (extension & webview)
+        run: npm run check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build
+
+      - name: Run tests
+        run: xvfb-run -a npm test
+
+      - name: Package test VSIX
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          VSIX_FILE="liteclient-${VERSION}-ci.vsix"
+          npx @vscode/vsce package --no-dependencies --out "$VSIX_FILE"
+          test -s "$VSIX_FILE"
+          unzip -t "$VSIX_FILE"
+          echo "VSIX_FILE=${VSIX_FILE}" >> "$GITHUB_ENV"
+
+      - name: Upload test VSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: liteclient-vsix-ci
+          path: ${{ env.VSIX_FILE }}
+          retention-days: 7

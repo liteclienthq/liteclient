@@ -85,56 +85,37 @@ test: add variable resolver coverage
 
 ## Release Workflow
 
-- Use Semantic Versioning.
-- Keep `CHANGELOG.md` as the release source of truth.
-- Release only from `main`.
-- Release only from a clean working tree.
-- Tag only after both marketplace publishes succeed.
+Releases are automated via GitHub Actions using Conventional Commits and `release-please`.
 
-| Change type | Version bump |
-|---|---|
-| Breaking change | Major |
-| Backward-compatible feature | Minor |
-| Backward-compatible fix | Patch |
+- Local development and testing (`F5`, `npm run watch`, `npm run check`, `npm run lint`, `npm test`) are unchanged.
+- Every pull request and push to `main` runs CI (`.github/workflows/ci.yml`): type checks, lint, production build, extension tests, and a test `.vsix` artifact upload.
+- Every push to `main` runs `release-please` (`.github/workflows/release-please.yml`), which opens or updates a single Release PR with the bumped `package.json` version and updated `CHANGELOG.md`.
+- Merging the Release PR creates the `vX.Y.Z` tag and GitHub Release, then triggers `.github/workflows/release.yml` to verify, package **one** VSIX, publish it to both VS Code Marketplace and Open VSX, and attach the VSIX to the GitHub Release.
 
-### Prepare
+| Change type | Commit prefix | Version bump |
+|---|---|---|
+| Breaking change | `feat!:` / `fix!:` / `BREAKING CHANGE:` | Major |
+| Backward-compatible feature | `feat:` | Minor |
+| Backward-compatible fix | `fix:` | Patch |
 
-1. Make sure intended changes are merged into `main`.
-2. Review and finalize the `Unreleased` section in `CHANGELOG.md`.
-3. Bump the version in `package.json`.
-4. Rename `Unreleased` in `CHANGELOG.md` to the new version and date.
-5. Add a fresh empty `Unreleased` section at the top.
-6. Commit the release prep changes, usually as `chore: release vX.Y.Z`.
+### One-Time Repository Secrets
 
-### Credentials
+Configure these under **Settings → Secrets and variables → Actions** in `liteclienthq/liteclient`:
 
 - `VSCE_PAT` for VS Code Marketplace publishing
 - `OVSX_PAT` for Open VSX publishing
-- `gh` authenticated with permission to create releases
 
-Setup:
+GitHub Releases and tags use the built-in `GITHUB_TOKEN`.
 
-```bash
-npx vsce login liteclienthq
-export VSCE_PAT=your-vscode-marketplace-token
-export OVSX_PAT=your-open-vsx-token
-gh auth login
-```
+### Manual / Local Fallback
 
-### Check
+You can still trigger `.github/workflows/release.yml` manually via **Actions → Release → Run workflow** (with the tag name), or use the local fallback script:
 
 ```bash
-npm run release:check
-npm run release:dry
+npm run release:check   # Read-only pre-flight checks
+npm run release:dry     # Pre-flight + verify + package/validate VSIX (no publish/tag)
+npm run release         # Full local release (requires VSCE_PAT, OVSX_PAT, gh auth)
 ```
-
-### Publish
-
-```bash
-npm run release
-```
-
-The release command validates the prepared version, runs checks, packages and verifies one VSIX before publishing, then publishes that same VSIX to both marketplaces. After both publishes succeed, it pushes tag `v<package.json version>` and creates the GitHub release from the matching `CHANGELOG.md` section with that VSIX attached.
 
 ## AI Assistants
 

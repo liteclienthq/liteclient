@@ -1,5 +1,7 @@
 .vscode/**
 .vscode-test/**
+.github/**
+scripts/**
 src/**
 out/**
 node_modules/**
@@ -8,6 +10,9 @@ node_modules/**
 vsc-extension-quickstart.md
 **/tsconfig.json
 **/eslint.config.mjs
+release-please-config.json
+.release-please-manifest.json
+*.vsix
 **/*.map
 **/*.ts
 **/.vscode-test.*
