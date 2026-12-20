@@ -98,14 +98,11 @@ Releases are automated via GitHub Actions using Conventional Commits and `releas
 | Backward-compatible feature | `feat:` | Minor |
 | Backward-compatible fix | `fix:` | Patch |
 
-### One-Time Repository Secrets
+### One-Time Repository Secrets & Publishing Trust
 
-Configure these under **Settings → Secrets and variables → Actions** in `liteclienthq/liteclient`:
-
-- `VSCE_PAT` for VS Code Marketplace publishing
-- `OVSX_PAT` for Open VSX publishing
-
-GitHub Releases and tags use the built-in `GITHUB_TOKEN`.
+- **VS Code Marketplace:** add `VSCE_PAT` under **Settings → Secrets and variables → Actions** in `liteclienthq/liteclient`.
+- **Open VSX:** uses OIDC **Trusted Publishing** (`id-token: write`, no `OVSX_PAT` secret needed in CI).
+- **GitHub Releases and tags:** use the built-in `GITHUB_TOKEN`.
 
 ### Manual / Local Fallback
 
