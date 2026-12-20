@@ -1,3 +1,6 @@
+import * as http from 'http';
+import * as https from 'https';
+import * as zlib from 'zlib';
 import { substituteVariablesInRequest } from '../utils/variableSubstitution';
 import { AuthConfig, RequestBody, FormDataRow } from '../../shared/models';
 import FormData from 'form-data';
@@ -25,26 +28,284 @@ export interface RequestOptions {
   timeout?: number;
   cookieString?: string;
   resolvedOAuth2Token?: string;
+  /** Route through VS Code's patched http/https transport when an explicit proxy is configured */
+  useProxyPatch?: boolean;
 }
 
+interface RawHttpResponse {
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  setCookieHeaders: string[];
+  body: string;
+}
+
+class ResponseSizeLimitError extends Error {
+  constructor(maxBytes: number) {
+    super(`Response body exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))}MB)`);
+    this.name = 'ResponseSizeLimitError';
+  }
+}
 
 export class HttpRequestService {
   private static readonly DEFAULT_TIMEOUT = 30000;
   private static readonly MAX_REDIRECTS = 20;
+  private static readonly MAX_RESPONSE_BYTES = 25 * 1024 * 1024;
+
+  private static hasHeader(headers: Record<string, string>, name: string): boolean {
+    const target = name.toLowerCase();
+    return Object.keys(headers).some(key => key.toLowerCase() === target);
+  }
+
+  private static deleteHeader(headers: Record<string, string>, name: string): void {
+    const target = name.toLowerCase();
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === target) {
+        delete headers[key];
+      }
+    }
+  }
+
+  private static getHeaderValue(headers: Record<string, string>, name: string): string {
+    const target = name.toLowerCase();
+    const key = Object.keys(headers).find(k => k.toLowerCase() === target);
+    return key ? headers[key] : '';
+  }
+
+  private static createAbortError(): Error {
+    const err = new Error('The operation was aborted');
+    err.name = 'AbortError';
+    return err;
+  }
+
+  private static decompressStream(
+    res: http.IncomingMessage,
+    contentEncoding: string | undefined
+  ): NodeJS.ReadableStream {
+    const encoding = (contentEncoding || '').trim().toLowerCase();
+    if (encoding === 'gzip' || encoding === 'x-gzip') {
+      return res.pipe(zlib.createGunzip());
+    }
+    if (encoding === 'deflate') {
+      return res.pipe(zlib.createInflate());
+    }
+    if (encoding === 'br') {
+      return res.pipe(zlib.createBrotliDecompress());
+    }
+    return res;
+  }
+
+  private static hasProxyEnv(): boolean {
+    return Boolean(
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy ||
+      process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.ALL_PROXY ||
+      process.env.all_proxy
+    );
+  }
+
+  private static resolveRequestFn(
+    transport: typeof http | typeof https,
+    useProxyPatch: boolean
+  ): typeof http.request {
+    if (!useProxyPatch && !HttpRequestService.hasProxyEnv()) {
+      const original = (transport as { __vscodeOriginal?: { request?: typeof http.request } }).__vscodeOriginal?.request;
+      if (typeof original === 'function') {
+        return original;
+      }
+    }
+    return transport.request.bind(transport);
+  }
+
+  private static executeHttpRequest(
+    targetUrl: URL,
+    method: string,
+    headers: Record<string, string>,
+    body: Buffer | string | undefined,
+    signal: AbortSignal,
+    maxBytes: number,
+    useProxyPatch: boolean
+  ): Promise<RawHttpResponse> {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(HttpRequestService.createAbortError());
+        return;
+      }
+
+      let settled = false;
+      const finishResolve = (value: RawHttpResponse) => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          resolve(value);
+        }
+      };
+      const finishReject = (err: Error) => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      };
+
+      const transport = targetUrl.protocol === 'https:' ? https : http;
+      const requestHeaders: Record<string, string> = { ...headers };
+
+      if (body !== undefined && !HttpRequestService.hasHeader(requestHeaders, 'content-length')) {
+        const length = typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength;
+        requestHeaders['Content-Length'] = String(length);
+      }
+
+      const requestFn = HttpRequestService.resolveRequestFn(transport, useProxyPatch);
+      const req = requestFn(
+        targetUrl,
+        {
+          method,
+          headers: requestHeaders,
+        },
+        (res) => {
+          const status = res.statusCode || 0;
+          const statusText = res.statusMessage || '';
+          const setCookieRaw = res.headers['set-cookie'];
+          const setCookieHeaders = Array.isArray(setCookieRaw)
+            ? setCookieRaw
+            : setCookieRaw
+              ? [setCookieRaw]
+              : [];
+
+          const responseHeaders: Record<string, string> = {};
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (value === undefined) {
+              continue;
+            }
+            responseHeaders[key] = Array.isArray(value) ? value.join(', ') : value;
+          }
+
+          if (status >= 300 && status < 400 && responseHeaders['location']) {
+            res.resume();
+            finishResolve({ status, statusText, headers: responseHeaders, setCookieHeaders, body: '' });
+            return;
+          }
+
+          const contentLengthHeader = responseHeaders['content-length'];
+          if (contentLengthHeader) {
+            const contentLength = Number.parseInt(contentLengthHeader, 10);
+            if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+              res.destroy();
+              finishReject(new ResponseSizeLimitError(maxBytes));
+              return;
+            }
+          }
+
+          const encoding = responseHeaders['content-encoding'];
+          let stream: NodeJS.ReadableStream;
+          try {
+            stream = HttpRequestService.decompressStream(res, encoding);
+          } catch (err) {
+            res.destroy();
+            finishReject(err instanceof Error ? err : new Error(String(err)));
+            return;
+          }
+
+          const chunks: Buffer[] = [];
+          let totalBytes = 0;
+
+          stream.on('data', (chunk: Buffer | string) => {
+            if (signal.aborted) {
+              res.destroy();
+              finishReject(HttpRequestService.createAbortError());
+              return;
+            }
+            const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+            totalBytes += buf.byteLength;
+            if (totalBytes > maxBytes) {
+              res.destroy();
+              if (stream !== res && 'destroy' in stream && typeof stream.destroy === 'function') {
+                stream.destroy();
+              }
+              finishReject(new ResponseSizeLimitError(maxBytes));
+              return;
+            }
+            chunks.push(buf);
+          });
+
+          stream.on('end', () => {
+            finishResolve({
+              status,
+              statusText,
+              headers: responseHeaders,
+              setCookieHeaders,
+              body: Buffer.concat(chunks).toString('utf8'),
+            });
+          });
+
+          stream.on('error', (err) => {
+            if (signal.aborted) {
+              finishReject(HttpRequestService.createAbortError());
+              return;
+            }
+            finishReject(err instanceof Error ? err : new Error(String(err)));
+          });
+
+          res.on('error', (err) => {
+            if (signal.aborted) {
+              finishReject(HttpRequestService.createAbortError());
+              return;
+            }
+            finishReject(err instanceof Error ? err : new Error(String(err)));
+          });
+        }
+      );
+
+      const onAbort = () => {
+        const abortErr = HttpRequestService.createAbortError();
+        req.destroy(abortErr);
+        finishReject(abortErr);
+      };
+
+      const cleanup = () => {
+        signal.removeEventListener('abort', onAbort);
+      };
+
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      req.on('error', (err) => {
+        if (signal.aborted) {
+          finishReject(HttpRequestService.createAbortError());
+          return;
+        }
+        finishReject(err instanceof Error ? err : new Error(String(err)));
+      });
+
+      if (body !== undefined) {
+        req.write(body);
+      }
+      req.end();
+    });
+  }
 
   static async sendRequest(
-    payload: RequestPayload, 
+    payload: RequestPayload,
     environmentVariables: Record<string, string> = {},
     options: RequestOptions = {}
   ): Promise<ResponseData> {
-    const { signal, timeout = HttpRequestService.DEFAULT_TIMEOUT, cookieString } = options;
-    
-    const timeoutController = new AbortController();
-    const timeoutId = setTimeout(() => timeoutController.abort(), timeout);
-    
-    const combinedSignal = signal 
-      ? AbortSignal.any([signal, timeoutController.signal])
-      : timeoutController.signal;
+    const { signal, timeout = HttpRequestService.DEFAULT_TIMEOUT, cookieString, useProxyPatch = false } = options;
+
+    const combinedController = new AbortController();
+    const timeoutId = setTimeout(() => combinedController.abort(), timeout);
+    const onExternalAbort = () => combinedController.abort();
+
+    if (signal) {
+      if (signal.aborted) {
+        combinedController.abort();
+      } else {
+        signal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
+    const combinedSignal = combinedController.signal;
 
     try {
       // Perform variable substitution on the request payload
@@ -55,7 +316,6 @@ export class HttpRequestService {
       try {
         parsedUrl = new URL(substitutedPayload.url);
       } catch {
-        // Check if this is due to unresolved variables
         const hasUnresolvedVars = substitutedPayload.url.includes('{{') && substitutedPayload.url.includes('}}');
 
         if (hasUnresolvedVars) {
@@ -100,7 +360,6 @@ Please check:
 
       // Apply authentication
       // Note: OAuth2 tokens should be resolved before calling sendRequest
-      // The caller should get the access token and pass it via resolvedOAuth2Token option
       const auth = substitutedPayload.auth;
       if (auth && auth.type !== 'none') {
         if (auth.type === 'bearer' && auth.bearer?.token) {
@@ -120,24 +379,18 @@ Please check:
       }
 
       // Inject cookies from cookie jar if not already set by user
-      if (cookieString && !headers['Cookie'] && !headers['cookie']) {
+      if (cookieString && !HttpRequestService.hasHeader(headers, 'cookie')) {
         headers['Cookie'] = cookieString;
       }
 
-      const fetchOptions: RequestInit = {
-        method: substitutedPayload.method,
-        headers,
-        signal: combinedSignal,
-        redirect: 'manual'
-      };
+      let requestBody: Buffer | string | undefined;
 
       // Only add body if it exists and method allows it
       if (substitutedPayload.body && substitutedPayload.body.mode !== 'none' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(substitutedPayload.method)) {
         const body = substitutedPayload.body;
 
         if (body.mode === 'raw') {
-          // Set appropriate content-type if not already set
-          if (!headers['Content-Type']) {
+          if (!HttpRequestService.hasHeader(headers, 'content-type')) {
             if (body.rawType === 'json') {
               headers['Content-Type'] = 'application/json';
             } else if (body.rawType === 'html') {
@@ -148,16 +401,16 @@ Please check:
               headers['Content-Type'] = 'text/plain';
             }
           }
-          fetchOptions.body = body.value;
+          requestBody = body.value;
         } else if (body.mode === 'form-data') {
           const formData = new FormData();
           const sanitize = (s: string) => s.replace(/[\r\n"]/g, '_');
-          
+
           body.rows.forEach((row: FormDataRow) => {
             if (row.active && row.key) {
               const rowType = row.type || 'text';
               const fieldName = sanitize(row.key);
-              
+
               if (rowType === 'file') {
                 if (row.file) {
                   const buffer = Buffer.from(row.file.data, 'base64');
@@ -171,12 +424,12 @@ Please check:
               }
             }
           });
-          
+
           const formHeaders = formData.getHeaders();
           for (const [key, value] of Object.entries(formHeaders)) {
             headers[key] = value;
           }
-          fetchOptions.body = formData.getBuffer() as unknown as BodyInit;
+          requestBody = formData.getBuffer();
         } else if (body.mode === 'x-www-form-urlencoded') {
           const params = new URLSearchParams();
           body.rows.forEach((row: any) => {
@@ -184,35 +437,44 @@ Please check:
               params.append(row.key, row.value || '');
             }
           });
-          if (!headers['Content-Type']) {
+          if (!HttpRequestService.hasHeader(headers, 'content-type')) {
             headers['Content-Type'] = 'application/x-www-form-urlencoded';
           }
-          fetchOptions.body = params.toString();
+          requestBody = params.toString();
         }
       }
 
       const startTime = Date.now();
-      
-      // Manual redirect handling to capture Set-Cookie headers from all redirects
-      let currentUrl = parsedUrl.toString();
-      let currentOptions = { ...fetchOptions };
-      let response: Response;
+
+      // Manual redirect handling to capture Set-Cookie headers and strip cross-origin credentials
+      let currentUrl = parsedUrl;
+      let currentMethod = substitutedPayload.method.toUpperCase();
+      let currentHeaders: Record<string, string> = { ...headers };
+      let currentBody: Buffer | string | undefined = requestBody;
+      let finalResponse: RawHttpResponse;
       const allSetCookieHeaders: string[] = [];
       let redirectCount = 0;
 
       while (true) {
-        response = await fetch(currentUrl, currentOptions);
-        
-        // Collect Set-Cookie headers from this response
-        if (typeof (response.headers as any).getSetCookie === 'function') {
-          allSetCookieHeaders.push(...(response.headers as any).getSetCookie());
+        const res = await HttpRequestService.executeHttpRequest(
+          currentUrl,
+          currentMethod,
+          currentHeaders,
+          currentBody,
+          combinedSignal,
+          HttpRequestService.MAX_RESPONSE_BYTES,
+          useProxyPatch
+        );
+
+        if (res.setCookieHeaders.length > 0) {
+          allSetCookieHeaders.push(...res.setCookieHeaders);
         }
 
-        // Check if this is a redirect
-        if (response.status >= 300 && response.status < 400) {
-          const location = response.headers.get('location');
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers['location'];
           if (!location) {
-            break; // No location header, treat as final response
+            finalResponse = res;
+            break;
           }
 
           redirectCount++;
@@ -226,52 +488,68 @@ Please check:
             };
           }
 
-          // Resolve relative URLs
-          currentUrl = new URL(location, currentUrl).toString();
-          
-          // For 303 or POST->GET redirects, switch to GET and remove body
-          if (response.status === 303 || (response.status === 301 || response.status === 302) && currentOptions.method === 'POST') {
-            currentOptions = { ...currentOptions, method: 'GET', body: undefined };
-          }
-          
-          // Update Cookie header with accumulated cookies for the new request
-          if (allSetCookieHeaders.length > 0) {
-            const existingCookies = (currentOptions.headers as Record<string, string>)?.['Cookie'] || '';
-            const newCookies = allSetCookieHeaders.map(c => c.split(';')[0]).join('; ');
-            const combinedCookies = existingCookies ? `${existingCookies}; ${newCookies}` : newCookies;
-            currentOptions = {
-              ...currentOptions,
-              headers: { ...(currentOptions.headers as Record<string, string>), Cookie: combinedCookies }
+          const previousUrl = currentUrl;
+          const nextUrl = new URL(location, currentUrl);
+
+          if (!['http:', 'https:'].includes(nextUrl.protocol)) {
+            return {
+              body: `Unsupported redirect protocol: "${nextUrl.protocol}"\n\nOnly http:// and https:// protocols are supported.`,
+              status: 'Invalid Redirect',
+              headers: {},
+              isError: true,
+              errorType: 'invalid_url'
             };
           }
+
+          const isCrossOrigin = nextUrl.origin !== previousUrl.origin;
+          const nextHeaders: Record<string, string> = { ...currentHeaders };
+
+          if (isCrossOrigin) {
+            // Never leak credentials or cookies across origins on redirect
+            HttpRequestService.deleteHeader(nextHeaders, 'authorization');
+            HttpRequestService.deleteHeader(nextHeaders, 'proxy-authorization');
+            HttpRequestService.deleteHeader(nextHeaders, 'cookie');
+          } else if (res.setCookieHeaders.length > 0) {
+            const existingCookies = HttpRequestService.getHeaderValue(nextHeaders, 'cookie');
+            const newCookies = res.setCookieHeaders.map(c => c.split(';')[0]).join('; ');
+            HttpRequestService.deleteHeader(nextHeaders, 'cookie');
+            nextHeaders['Cookie'] = existingCookies ? `${existingCookies}; ${newCookies}` : newCookies;
+          }
+
+          // For 303 (non-GET/HEAD) or 301/302 POST redirects, switch to GET and remove body headers
+          if (
+            (res.status === 303 && currentMethod !== 'GET' && currentMethod !== 'HEAD') ||
+            ((res.status === 301 || res.status === 302) && currentMethod === 'POST')
+          ) {
+            HttpRequestService.deleteHeader(nextHeaders, 'content-type');
+            HttpRequestService.deleteHeader(nextHeaders, 'content-length');
+            currentMethod = 'GET';
+            currentBody = undefined;
+          }
+
+          // Ensure Host header isn't carried across redirects
+          HttpRequestService.deleteHeader(nextHeaders, 'host');
+
+          currentUrl = nextUrl;
+          currentHeaders = nextHeaders;
         } else {
-          break; // Not a redirect, this is the final response
+          finalResponse = res;
+          break;
         }
       }
 
-      clearTimeout(timeoutId);
-      const text = await response.text();
-      const endTime = Date.now();
-      const duration = endTime - startTime;
-
-      const responseHeaders: Record<string, string> = {};
-      response.headers.forEach((value, key) => {
-        responseHeaders[key] = value;
-      });
+      const duration = Date.now() - startTime;
 
       return {
-        body: text,
-        status: `${response.status} ${response.statusText}`,
-        headers: responseHeaders,
+        body: finalResponse.body,
+        status: `${finalResponse.status} ${finalResponse.statusText}`.trim(),
+        headers: finalResponse.headers,
         time: duration,
-        isError: response.status >= 400,
+        isError: finalResponse.status >= 400,
         setCookieHeaders: allSetCookieHeaders
       };
 
     } catch (error) {
-      clearTimeout(timeoutId);
-      
-      // Handle abort errors (cancellation or timeout)
       if (error instanceof Error && error.name === 'AbortError') {
         if (signal?.aborted) {
           return {
@@ -291,14 +569,13 @@ Please check:
         };
       }
 
-      // Provide user-friendly error messages based on error type
       const errorMessage = error instanceof Error ? error.message : String(error);
 
-      // Network errors (DNS, connection refused, etc.)
       if (errorMessage.includes('fetch') ||
         errorMessage.includes('network') ||
         errorMessage.includes('ENOTFOUND') ||
         errorMessage.includes('ECONNREFUSED') ||
+        errorMessage.includes('ECONNRESET') ||
         errorMessage.includes('Failed to fetch')) {
         return {
           body: `Network Error\n\nCould not connect to the server. Please check:\n• The URL is correct\n• The server is running\n• Your internet connection is active\n\nDetails: ${errorMessage}`,
@@ -309,7 +586,6 @@ Please check:
         };
       }
 
-      // Timeout errors (legacy check for non-AbortError timeouts)
       if (errorMessage.includes('timeout') || errorMessage.includes('ETIMEDOUT')) {
         return {
           body: `Request Timeout\n\nThe server took too long to respond.\n\nDetails: ${errorMessage}`,
@@ -320,7 +596,6 @@ Please check:
         };
       }
 
-      // Generic error fallback
       return {
         body: `Request Failed\n\nAn unexpected error occurred.\n\nDetails: ${errorMessage}`,
         status: 'Error',
@@ -328,6 +603,11 @@ Please check:
         isError: true,
         errorType: 'unknown'
       };
+    } finally {
+      clearTimeout(timeoutId);
+      if (signal) {
+        signal.removeEventListener('abort', onExternalAbort);
+      }
     }
   }
 }

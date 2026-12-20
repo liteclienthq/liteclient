@@ -1,3 +1,4 @@
+import * as vscode from 'vscode';
 import { HttpRequestService } from './httpRequestService';
 import { EnvironmentService } from './environmentService';
 import { CollectionService } from './collectionService';
@@ -301,6 +302,7 @@ export class RequestExecutor {
         }
 
         // --- Send HTTP request ---
+        const configuredProxy = vscode.workspace.getConfiguration('http').get<string>('proxy')?.trim();
         const response = await HttpRequestService.sendRequest(
             {
                 method: request.method,
@@ -310,7 +312,7 @@ export class RequestExecutor {
                 auth: request.auth,
             },
             environmentVariables,
-            { signal, cookieString, resolvedOAuth2Token }
+            { signal, cookieString, resolvedOAuth2Token, useProxyPatch: Boolean(configuredProxy) }
         );
 
         // --- Store cookies ---
