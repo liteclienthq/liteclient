@@ -84,7 +84,7 @@ export class LcTabs extends LcBaseElement {
   }
 
   private renderIndicator(indicator?: number | 'dot') {
-    if (indicator === undefined) return null;
+    if (indicator === undefined) {return null;}
     if (indicator === 'dot') {
       return html`<span class="indicator dot"></span>`;
     }

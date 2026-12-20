@@ -169,7 +169,7 @@ export class LcEnvironmentManager extends LcBaseElement {
 
     private addVariable() {
         const env = this.environment;
-        if (!env) return;
+        if (!env) {return;}
         const newVar: EnvironmentVariable = {
             id: generateId(),
             name: '',
@@ -183,14 +183,14 @@ export class LcEnvironmentManager extends LcBaseElement {
 
     private deleteVariable(varId: string) {
         const env = this.environment;
-        if (!env) return;
+        if (!env) {return;}
         const updated = env.variables.filter(v => v.id !== varId);
         this.sendVariablesUpdate(env.id, updated);
     }
 
     private onVariableChange(varId: string, field: keyof EnvironmentVariable, value: string | boolean) {
         const env = this.environment;
-        if (!env) return;
+        if (!env) {return;}
         const updated = env.variables.map(v =>
             v.id === varId ? { ...v, [field]: value } : v
         );
@@ -199,21 +199,21 @@ export class LcEnvironmentManager extends LcBaseElement {
 
     private onCurrentValueChange(varId: string, value: string) {
         const env = this.environment;
-        if (!env) return;
+        if (!env) {return;}
         postMessage({ type: 'envmgr-set-current-value', envId: env.id, varId, value } as any);
     }
 
     private clearCurrentValue(varId: string) {
         const env = this.environment;
-        if (!env) return;
+        if (!env) {return;}
         postMessage({ type: 'envmgr-clear-current-value', envId: env.id, varId } as any);
     }
 
     private toggleType(varId: string) {
         const env = this.environment;
-        if (!env) return;
+        if (!env) {return;}
         const variable = env.variables.find(v => v.id === varId);
-        if (!variable) return;
+        if (!variable) {return;}
         const newType: VariableType = variable.type === 'default' ? 'secret' : 'default';
         this.onVariableChange(varId, 'type', newType as any);
     }
