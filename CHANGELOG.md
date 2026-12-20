@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.6](https://github.com/liteclienthq/liteclient/compare/v0.19.5...v0.19.6) (2026-12-20)
+
+
+### Bug Fixes
+
+* harden HTTP transport, redirects, timeouts, and VS Code proxy hang ([#16](https://github.com/liteclienthq/liteclient/issues/16)) ([c2218c2](https://github.com/liteclienthq/liteclient/commit/c2218c2464cc2e2a74e095da2af34175759796a2))
+
 ## [Unreleased]
 
 ## [0.19.5] - 2026-10-08
