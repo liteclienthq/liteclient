@@ -22,6 +22,8 @@ interface ScriptContext {
     environmentVariables: Record<string, string>;
     collectionVariables: Record<string, string>;
     globalVariables: Record<string, string>;
+    signal?: AbortSignal;
+    timeoutMs?: number;
 }
 
 const SCRIPT_TIMEOUT_MS = 10_000;
@@ -40,11 +42,22 @@ export class ScriptRunner {
     }
 
     private async executeScript(script: string, context: ScriptContext, phase: string): Promise<ScriptResult> {
+        const phaseLabel = phase === 'pre-request' ? 'Pre-request' : 'Tests';
+        const timeoutMs = context.timeoutMs ?? SCRIPT_TIMEOUT_MS;
+
+        if (context.signal?.aborted) {
+            return {
+                testResults: [],
+                consoleLogs: [],
+                error: `${phaseLabel}: Script cancelled`,
+            };
+        }
+
         if (script.length > MAX_SCRIPT_SIZE) {
             return {
                 testResults: [],
                 consoleLogs: [],
-                error: `${phase === 'pre-request' ? 'Pre-request' : 'Tests'}: Script too large (${Math.round(script.length / 1024)}KB). Maximum allowed is ${MAX_SCRIPT_SIZE / 1000}KB.`,
+                error: `${phaseLabel}: Script too large (${Math.round(script.length / 1024)}KB). Maximum allowed is ${MAX_SCRIPT_SIZE / 1000}KB.`,
             };
         }
 
@@ -71,9 +84,29 @@ export class ScriptRunner {
         const collectionVars = { ...context.collectionVariables };
         const globalVars = { ...context.globalVariables };
 
-        // Track pending pm.sendRequest promises for async resolution
+        // Track pending pm.sendRequest & timer promises for async resolution and cleanup
         const pendingRequests: Promise<void>[] = [];
+        const scriptAbortController = new AbortController();
+        const activeTimers = new Set<ReturnType<typeof globalThis.setTimeout>>();
         let sendRequestCount = 0;
+
+        const onExternalAbort = () => {
+            scriptAbortController.abort();
+        };
+        if (context.signal) {
+            context.signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+
+        const invokeCallbackSafely = (
+            callback: ((err: any, response: any) => void) | undefined,
+            err: Error | null,
+            response: any
+        ): void => {
+            if (!callback || scriptAbortController.signal.aborted) {
+                return;
+            }
+            callback(err, response);
+        };
 
         const pm: any = {
             environment: {
@@ -175,16 +208,25 @@ export class ScriptRunner {
                     }
                 }
 
-                const requestPromise = HttpRequestService.sendRequest(
-                    {
-                        method,
-                        url,
-                        headers,
-                        body: body ? { mode: 'raw', rawType: 'text', value: body } : { mode: 'none' },
-                    },
-                    {},
-                    { timeout: SCRIPT_TIMEOUT_MS }
-                ).then((responseData: ResponseData) => {
+                const requestPromise = (async () => {
+                    let responseData: ResponseData;
+                    try {
+                        responseData = await HttpRequestService.sendRequest(
+                            {
+                                method,
+                                url,
+                                headers,
+                                body: body ? { mode: 'raw', rawType: 'text', value: body } : { mode: 'none' },
+                            },
+                            {},
+                            { timeout: timeoutMs, signal: scriptAbortController.signal }
+                        );
+                    } catch (err) {
+                        const networkError = err instanceof Error ? err : new Error(String(err));
+                        invokeCallbackSafely(callback, networkError, null);
+                        return;
+                    }
+
                     const statusCode = parseInt(responseData.status, 10) || 0;
                     const scriptResponse = {
                         code: statusCode,
@@ -198,14 +240,13 @@ export class ScriptRunner {
                         }
                     };
 
-                    if (callback) {
-                        callback(responseData.isError ? new Error(responseData.body) : null, scriptResponse);
-                    }
-                }).catch((err: Error) => {
-                    if (callback) {
-                        callback(err, null);
-                    }
-                });
+                    // Keep user-callback exceptions separate so callback is never invoked twice
+                    invokeCallbackSafely(
+                        callback,
+                        responseData.isError ? new Error(responseData.body) : null,
+                        scriptResponse
+                    );
+                })();
 
                 pendingRequests.push(requestPromise);
             }
@@ -240,43 +281,94 @@ export class ScriptRunner {
             atob: (s: string) => Buffer.from(s, 'base64').toString(),
             btoa: (s: string) => Buffer.from(s).toString('base64'),
             setTimeout: (fn: (...args: any[]) => void, ms: number) => {
-                const p = new Promise<void>(resolve => {
-                    const timer = globalThis.setTimeout(() => { fn(); resolve(); }, ms);
-                    // Cap at script timeout to prevent runaway timers
-                    globalThis.setTimeout(() => { globalThis.clearTimeout(timer); resolve(); }, SCRIPT_TIMEOUT_MS);
+                const safeDelay = Number.isFinite(ms) ? Math.min(Math.max(0, ms), timeoutMs) : 0;
+                const p = new Promise<void>((resolve, reject) => {
+                    if (scriptAbortController.signal.aborted) {
+                        resolve();
+                        return;
+                    }
+                    const cleanup = () => {
+                        globalThis.clearTimeout(timer);
+                        activeTimers.delete(timer);
+                        scriptAbortController.signal.removeEventListener('abort', onAbort);
+                    };
+                    const onAbort = () => {
+                        cleanup();
+                        resolve();
+                    };
+                    const timer = globalThis.setTimeout(() => {
+                        cleanup();
+                        try {
+                            fn();
+                            resolve();
+                        } catch (err) {
+                            reject(err);
+                        }
+                    }, safeDelay);
+                    activeTimers.add(timer);
+                    scriptAbortController.signal.addEventListener('abort', onAbort, { once: true });
                 });
                 pendingRequests.push(p);
                 return 0;
             },
         };
 
+        let deadlineTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
         try {
             const vmContext = vm.createContext(sandbox);
 
             // Wrap script in an async IIFE so pm.sendRequest callbacks resolve before we collect results
             const wrappedScript = `(async () => { ${script} })()`;
             const scriptPromise = vm.runInContext(wrappedScript, vmContext, {
-                timeout: SCRIPT_TIMEOUT_MS,
+                timeout: timeoutMs,
                 filename: `${phase}-script.js`
             });
 
-            // Await the async IIFE and all pending pm.sendRequest promises
-            await scriptPromise;
-            if (pendingRequests.length > 0) {
-                await Promise.all(pendingRequests);
-            }
+            const drainPending = async () => {
+                await scriptPromise;
+                let idx = 0;
+                while (idx < pendingRequests.length) {
+                    const batch = pendingRequests.slice(idx);
+                    idx = pendingRequests.length;
+                    await Promise.all(batch);
+                }
+            };
+
+            const guardPromise = new Promise<never>((_, reject) => {
+                if (context.signal?.aborted) {
+                    reject(new Error('Script cancelled'));
+                    return;
+                }
+                let timedOut = false;
+                const onAbortReject = () => {
+                    if (!timedOut) {
+                        reject(new Error('Script cancelled'));
+                    }
+                };
+                scriptAbortController.signal.addEventListener('abort', onAbortReject, { once: true });
+
+                deadlineTimer = globalThis.setTimeout(() => {
+                    timedOut = true;
+                    scriptAbortController.abort();
+                    reject(new Error('Script execution timed out'));
+                }, timeoutMs);
+            });
+
+            await Promise.race([drainPending(), guardPromise]);
         } catch (err) {
             let errorMsg: string;
-            if (err instanceof Error && err.message.includes('Script execution timed out')) {
-                errorMsg = `${phase === 'pre-request' ? 'Pre-request' : 'Tests'}: Script timed out after ${SCRIPT_TIMEOUT_MS / 1000}s`;
+            if (err instanceof Error && err.message === 'Script cancelled') {
+                errorMsg = `${phaseLabel}: Script cancelled`;
+            } else if (err instanceof Error && err.message.includes('Script execution timed out')) {
+                errorMsg = `${phaseLabel}: Script timed out after ${timeoutMs / 1000}s`;
             } else if (err instanceof Error) {
-                errorMsg = `${phase === 'pre-request' ? 'Pre-request' : 'Tests'}: ${err.message}`;
+                errorMsg = `${phaseLabel}: ${err.message}`;
                 if (err.stack) {
                     const stackLines = err.stack.split('\n').slice(1, 4).map(l => l.trim()).join('\n');
                     errorMsg += '\n' + stackLines;
                 }
             } else {
-                errorMsg = `${phase === 'pre-request' ? 'Pre-request' : 'Tests'}: ${String(err)}`;
+                errorMsg = `${phaseLabel}: ${String(err)}`;
             }
             return {
                 testResults,
@@ -288,6 +380,18 @@ export class ScriptRunner {
                     globals: globalUpdates
                 }
             };
+        } finally {
+            if (deadlineTimer !== undefined) {
+                globalThis.clearTimeout(deadlineTimer);
+            }
+            scriptAbortController.abort();
+            for (const timer of activeTimers) {
+                globalThis.clearTimeout(timer);
+            }
+            activeTimers.clear();
+            if (context.signal) {
+                context.signal.removeEventListener('abort', onExternalAbort);
+            }
         }
 
         return {

@@ -165,4 +165,75 @@ suite('pm.sendRequest Test Suite', () => {
         assert.strictEqual(result.testResults[0].name, 'sendRequest completed');
         assert.strictEqual(result.testResults[0].passed, true);
     });
+
+    test('async script that never resolves times out cleanly', async () => {
+        const runner = new ScriptRunner();
+        const start = Date.now();
+        const result = await runner.runPreRequestScript(
+            `await new Promise(() => {});`,
+            {
+                ...baseContext,
+                timeoutMs: 120,
+            }
+        );
+        const elapsed = Date.now() - start;
+
+        assert.ok(result.error?.includes('timed out'));
+        assert.ok(elapsed < 2000, `expected quick timeout, got ${elapsed}ms`);
+    });
+
+    test('pre-aborted AbortSignal skips script execution', async () => {
+        const runner = new ScriptRunner();
+        const controller = new AbortController();
+        controller.abort();
+
+        const result = await runner.runPreRequestScript(
+            `pm.environment.set('shouldNotRun', 'yes');`,
+            {
+                ...baseContext,
+                signal: controller.signal,
+            }
+        );
+
+        assert.ok(result.error?.includes('cancelled'));
+        assert.strictEqual(result.variableUpdates, undefined);
+    });
+
+    test('AbortSignal cancels running async script', async () => {
+        const runner = new ScriptRunner();
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 50);
+
+        const start = Date.now();
+        const result = await runner.runPreRequestScript(
+            `await new Promise(() => {});`,
+            {
+                ...baseContext,
+                signal: controller.signal,
+                timeoutMs: 5000,
+            }
+        );
+        const elapsed = Date.now() - start;
+
+        assert.ok(result.error?.includes('cancelled'));
+        assert.ok(elapsed < 2000, `expected quick cancellation, got ${elapsed}ms`);
+    });
+
+    test('pm.sendRequest callback error invokes callback only once', async () => {
+        const runner = new ScriptRunner();
+        const result = await runner.runPreRequestScript(
+            `
+            let calls = 0;
+            pm.sendRequest('http://127.0.0.1:1', function () {
+                calls++;
+                pm.environment.set('callCount', String(calls));
+                throw new Error('boom inside callback');
+            });
+            `,
+            baseContext
+        );
+
+        assert.strictEqual(result.variableUpdates?.environment.callCount, '1');
+        assert.ok(result.error?.includes('boom inside callback'));
+    });
 });
