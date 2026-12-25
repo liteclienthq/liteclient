@@ -80,10 +80,28 @@ jobs:
       - name: Publish to VS Code Marketplace
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npx @vscode/vsce publish --packagePath "$VSIX_FILE"
+        run: |
+          if OUTPUT=$(npx @vscode/vsce publish --packagePath "$VSIX_FILE" 2>&1); then
+            echo "$OUTPUT"
+          elif echo "$OUTPUT" | grep -qi "already exists"; then
+            echo "$OUTPUT"
+            echo "Version ${VERSION} is already published on VS Code Marketplace; skipping."
+          else
+            echo "$OUTPUT"
+            exit 1
+          fi
 
       - name: Publish to Open VSX
-        run: npx ovsx publish --trusted-publishing "$VSIX_FILE"
+        run: |
+          if OUTPUT=$(npx ovsx publish --trusted-publishing "$VSIX_FILE" 2>&1); then
+            echo "$OUTPUT"
+          elif echo "$OUTPUT" | grep -qi "is already published"; then
+            echo "$OUTPUT"
+            echo "Version ${VERSION} is already published on Open VSX; skipping."
+          else
+            echo "$OUTPUT"
+            exit 1
+          fi
 
       - name: Attach VSIX to GitHub Release
         env:
