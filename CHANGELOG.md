@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.7](https://github.com/liteclienthq/liteclient/compare/v0.19.6...v0.19.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** skip already-published versions during release retries ([#18](https://github.com/liteclienthq/liteclient/issues/18)) ([ac82697](https://github.com/liteclienthq/liteclient/commit/ac8269798a0baa752aac7b8d03e9360044c4246f))
+
 ## [0.19.6](https://github.com/liteclienthq/liteclient/compare/v0.19.5...v0.19.6) (2026-12-20)
 
 
