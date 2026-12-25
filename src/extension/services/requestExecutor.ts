@@ -247,6 +247,7 @@ export class RequestExecutor {
                 environmentVariables: variableState.environment,
                 collectionVariables: variableState.collection,
                 globalVariables: variableState.globals,
+                signal,
             });
 
             allTestResults.push(...preResult.testResults);
@@ -255,7 +256,7 @@ export class RequestExecutor {
                 scriptError = preResult.error;
             }
 
-            if (preResult.variableUpdates) {
+            if (preResult.variableUpdates && !signal?.aborted) {
                 this.applyVariableUpdates(
                     preResult.variableUpdates,
                     variableState,
@@ -265,6 +266,26 @@ export class RequestExecutor {
                     allGlobalUpdates
                 );
             }
+        }
+
+        if (signal?.aborted) {
+            return {
+                status: 'Cancelled',
+                durationMs: 0,
+                responseBody: 'Request cancelled',
+                responseHeaders: {},
+                responseContentType: '',
+                cookies: [],
+                setCookieHeaders: [],
+                testResults: allTestResults,
+                consoleLogs: allConsoleLogs,
+                scriptError,
+                error: 'Request cancelled',
+                isError: true,
+                passed: false,
+                variableState,
+                cancelled: true,
+            };
         }
 
         // --- Cookies ---
@@ -322,8 +343,10 @@ export class RequestExecutor {
             await this.cookieJarService.setCookiesFromResponse(request.url, setCookieHeaders);
         }
 
+        const cancelled = response.errorType === 'cancelled' || Boolean(signal?.aborted);
+
         // --- Post-response script ---
-        if (request.postResponseScript) {
+        if (request.postResponseScript && !cancelled) {
             const statusCode = parseInt(response.status, 10) || 0;
 
             const postResult = await this.scriptRunner.runPostResponseScript(request.postResponseScript, {
@@ -342,6 +365,7 @@ export class RequestExecutor {
                 environmentVariables: variableState.environment,
                 collectionVariables: variableState.collection,
                 globalVariables: variableState.globals,
+                signal,
             });
 
             allTestResults.push(...postResult.testResults);
@@ -350,7 +374,7 @@ export class RequestExecutor {
                 scriptError = scriptError ? `${scriptError}; ${postResult.error}` : postResult.error;
             }
 
-            if (postResult.variableUpdates) {
+            if (postResult.variableUpdates && !signal?.aborted) {
                 this.applyVariableUpdates(
                     postResult.variableUpdates,
                     variableState,
@@ -363,7 +387,7 @@ export class RequestExecutor {
         }
 
         // --- Persist script variable updates ---
-        if (shouldPersist) {
+        if (shouldPersist && !cancelled && !signal?.aborted) {
             try {
                 await this.persistScriptVariableUpdates(
                     allEnvUpdates,
@@ -379,8 +403,7 @@ export class RequestExecutor {
 
         // --- Build result ---
         const hasFailedTests = allTestResults.some(t => !t.passed);
-        const passed = !response.isError && !hasFailedTests && !scriptError;
-        const cancelled = response.errorType === 'cancelled';
+        const passed = !response.isError && !hasFailedTests && !scriptError && !cancelled;
 
         const contentType = Object.entries(response.headers)
             .find(([key]) => key.toLowerCase() === 'content-type')?.[1] || '';
