@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0](https://github.com/liteclienthq/liteclient/compare/v0.19.7...v0.20.0) (2026-12-26)
+
+
+### Features
+
+* add Pretty/Raw toggle, large-response guard, and frosted response toolbar ([#22](https://github.com/liteclienthq/liteclient/issues/22)) ([592105b](https://github.com/liteclienthq/liteclient/commit/592105bde5d0ee4935ed9053f3c6b31122ea1ddf))
+
+
+### Bug Fixes
+
+* harden script runner timeouts, cancellation, and sendRequest callback handling ([#20](https://github.com/liteclienthq/liteclient/issues/20)) ([3ef0e65](https://github.com/liteclienthq/liteclient/commit/3ef0e655b8c8207ecd3a61f5614d78684c17b2d2))
+
 ## [0.19.7](https://github.com/liteclienthq/liteclient/compare/v0.19.6...v0.19.7) (2026-12-25)
 
 
