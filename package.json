@@ -60,7 +60,8 @@
   "activationEvents": [],
   "main": "./dist/extension.js",
   "bin": {
-    "liteclient": "./dist/cli.js"
+    "liteclient": "./dist/cli.js",
+    "liteclient-mcp": "./dist/mcp.js"
   },
   "contributes": {
     "customEditors": [
@@ -341,6 +342,7 @@
     "lint": "eslint src",
     "test": "vscode-test",
     "cli": "node dist/cli.js",
+    "mcp": "node dist/mcp.js",
     "release": "bash scripts/release.sh",
     "release:dry": "bash scripts/release.sh --dry",
     "release:check": "bash scripts/release.sh --check"
