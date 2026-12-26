@@ -33,6 +33,21 @@ const extensionConfig = {
   plugins: [watchPlugin],
 };
 
+// CLI runner build configuration (Node.js, zero vscode dependency)
+const cliConfig = {
+  entryPoints: ['src/cli/index.ts'],
+  bundle: true,
+  outfile: 'dist/cli.js',
+  format: 'cjs',
+  platform: 'node',
+  banner: {
+    js: '#!/usr/bin/env node',
+  },
+  sourcemap: !production,
+  minify: production,
+  plugins: [watchPlugin],
+};
+
 // Webview build configuration (Browser)
 const webviewConfig = {
   entryPoints: {
@@ -78,6 +93,7 @@ async function build() {
       // Single build
       await Promise.all([
         esbuild.build(extensionConfig),
+        esbuild.build(cliConfig),
         esbuild.build(webviewConfig)
       ]);
 
