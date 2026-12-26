@@ -3,6 +3,7 @@ import { customElement, property, state, query } from 'lit/decorators.js';
 import { LcBaseElement } from '../../shared/base-element.js';
 import './lc-variable-autocomplete.js';
 import type { LcVariableAutocomplete, VariableItem } from './lc-variable-autocomplete.js';
+import { kvEditorStyles } from './kv-editor-styles.js';
 
 export interface KeyValueItem {
   id: string;
@@ -13,135 +14,38 @@ export interface KeyValueItem {
 
 @customElement('lc-key-value-editor')
 export class LcKeyValueEditor extends LcBaseElement {
-  static styles = css`
-    :host {
-      display: block;
-    }
+  static styles = [
+    kvEditorStyles,
+    css`
+      input[type="text"] {
+        flex: 1;
+        background: transparent;
+        color: var(--vscode-input-foreground);
+        border: 1px solid var(--vscode-input-border);
+        padding: 4px 6px;
+        border-radius: 2px;
+        font-family: inherit;
+        font-size: 13px;
+        min-width: 0;
+        outline: none;
+      }
 
-    .header-row {
-      display: flex;
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--vscode-descriptionForeground);
-      padding: 4px 8px;
-      margin-bottom: 4px;
-    }
+      input[type="text"]:focus {
+        border-color: var(--vscode-focusBorder);
+      }
 
-    .col-check {
-      width: 20px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .col-key {
-      flex: 1;
-      margin-right: 8px;
-    }
-
-    .col-value {
-      flex: 1;
-    }
-
-    .col-action {
-      width: 24px;
-    }
-
-    .row {
-      display: flex;
-      align-items: center;
-      margin-bottom: 4px;
-      padding: 0 8px;
-      gap: 8px;
-    }
-
-    .row:hover .delete-btn {
-        opacity: 0.8;
-    }
-
-    input[type="checkbox"] {
-      width: 14px;
-      height: 14px;
-      cursor: pointer;
-      accent-color: var(--vscode-checkbox-background);
-      margin: 0;
-      padding: 0;
-      flex: none;
-    }
-
-    input[type="text"] {
-      flex: 1;
-      background: transparent;
-      color: var(--vscode-input-foreground);
-      border: 1px solid var(--vscode-input-border);
-      padding: 4px 6px;
-      border-radius: 2px;
-      font-family: inherit;
-      font-size: 13px;
-      min-width: 0; 
-      outline: none;
-    }
-
-    input[type="text"]:focus {
-      border-color: var(--vscode-focusBorder);
-    }
-
-
-
-    .delete-btn {
-      width: 24px;
-      height: 24px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: transparent;
-      border: none;
-      color: var(--vscode-foreground);
-      cursor: pointer;
-      opacity: 0; /* Hidden by default */
-      border-radius: 3px;
-    }
-
-    .delete-btn:hover {
-      background: var(--vscode-toolbar-hoverBackground);
-      opacity: 1 !important;
-    }
-
-    .empty-msg {
-      padding: 8px;
-      font-size: 13px;
-      color: var(--vscode-descriptionForeground);
-      text-align: center;
-      font-style: italic;
-      border: 1px dashed var(--vscode-input-border);
-      border-radius: 4px;
-      margin: 8px;
-    }
-
-    /* Always show delete button for rows containing data if focused, or hover */
-    .row:focus-within .delete-btn {
-        opacity: 0.5;
-    }
-
-    .input-wrapper {
-      position: relative;
-      flex: 1;
-      display: flex;
-      min-width: 0;
-    }
-
-    .input-wrapper input[type="text"] {
-      width: 100%;
-    }
-
-    lc-variable-autocomplete {
-      position: absolute;
-      top: 100%;
-      left: 0;
-      right: 0;
-      margin-top: 4px;
-    }
-  `;
+      .empty-msg {
+        padding: 8px;
+        font-size: 13px;
+        color: var(--vscode-descriptionForeground);
+        text-align: center;
+        font-style: italic;
+        border: 1px dashed var(--vscode-input-border);
+        border-radius: 4px;
+        margin: 8px;
+      }
+    `,
+  ];
 
   @property({ type: Array }) items: KeyValueItem[] = [];
   @property({ type: Array }) variables: VariableItem[] = [];

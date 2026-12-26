@@ -4,6 +4,7 @@ import { LcBaseElement } from '../../shared/base-element.js';
 import { postMessage } from '../../shared/messaging.js';
 import './lc-variable-autocomplete.js';
 import type { LcVariableAutocomplete, VariableItem } from './lc-variable-autocomplete.js';
+import { kvEditorStyles } from './kv-editor-styles.js';
 
 export interface FormDataItem {
   id: string;
@@ -21,64 +22,10 @@ export interface FormDataItem {
 
 @customElement('lc-form-data-editor')
 export class LcFormDataEditor extends LcBaseElement {
-  static styles = css`
-    :host {
-      display: block;
-    }
-
-    .header-row {
-      display: flex;
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--vscode-descriptionForeground);
-      padding: 4px 8px;
-      margin-bottom: 4px;
-    }
-
-    .col-check {
-      width: 20px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .col-key {
-      flex: 1;
-      margin-right: 8px;
-    }
-
-    .col-value {
-      flex: 1;
-    }
-
-    .col-action {
-      width: 24px;
-    }
-
-    .row {
-      display: flex;
-      align-items: center;
-      margin-bottom: 4px;
-      padding: 0 8px;
-      gap: 8px;
-      position: relative;
-    }
-
-    .row:hover .delete-btn {
-      opacity: 0.8;
-    }
-
-    input[type="checkbox"] {
-      width: 14px;
-      height: 14px;
-      cursor: pointer;
-      accent-color: var(--vscode-checkbox-background);
-      margin: 0;
-      padding: 0;
-      flex: none;
-    }
-
-    .key-cell {
+  static styles = [
+    kvEditorStyles,
+    css`
+      .key-cell {
       flex: 1;
       display: flex;
       align-items: center;
@@ -260,54 +207,11 @@ export class LcFormDataEditor extends LcBaseElement {
       opacity: 1;
     }
 
-    .delete-btn {
-      width: 24px;
-      height: 24px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: transparent;
-      border: none;
-      color: var(--vscode-foreground);
-      cursor: pointer;
-      opacity: 0;
-      border-radius: 3px;
-      flex-shrink: 0;
-    }
-
-    .delete-btn:hover {
-      background: var(--vscode-toolbar-hoverBackground);
-      opacity: 1 !important;
-    }
-
-    .row:hover .delete-btn,
-    .row:focus-within .delete-btn {
-      opacity: 0.5;
-    }
-
-    input[type="file"] {
-      display: none;
-    }
-
-    .input-wrapper {
-      position: relative;
-      flex: 1;
-      display: flex;
-      min-width: 0;
-    }
-
-    .input-wrapper input[type="text"] {
-      width: 100%;
-    }
-
-    lc-variable-autocomplete {
-      position: absolute;
-      top: 100%;
-      left: 0;
-      right: 0;
-      margin-top: 4px;
-    }
-  `;
+      input[type="file"] {
+        display: none;
+      }
+    `,
+  ];
 
   @property({ type: Array }) items: FormDataItem[] = [];
   @property({ type: Array }) variables: VariableItem[] = [];
