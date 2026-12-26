@@ -48,6 +48,21 @@ const cliConfig = {
   plugins: [watchPlugin],
 };
 
+// Optional thin MCP stdio adapter (Node.js, zero vscode dependency)
+const mcpConfig = {
+  entryPoints: ['src/mcp/index.ts'],
+  bundle: true,
+  outfile: 'dist/mcp.js',
+  format: 'cjs',
+  platform: 'node',
+  banner: {
+    js: '#!/usr/bin/env node',
+  },
+  sourcemap: !production,
+  minify: production,
+  plugins: [watchPlugin],
+};
+
 // Webview build configuration (Browser)
 const webviewConfig = {
   entryPoints: {
@@ -94,6 +109,7 @@ async function build() {
       await Promise.all([
         esbuild.build(extensionConfig),
         esbuild.build(cliConfig),
+        esbuild.build(mcpConfig),
         esbuild.build(webviewConfig)
       ]);
 
