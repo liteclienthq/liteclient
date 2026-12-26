@@ -52,6 +52,7 @@
               "guides/oauth",
               "guides/postman-migration",
               "guides/storage-scopes",
+              "guides/cli-and-agents",
               "guides/troubleshooting"
             ]
           }

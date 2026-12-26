@@ -1,0 +1,63 @@
+---
+title: CLI & AI Agents
+description: Run LiteClient collections from your terminal, CI pipelines, and AI coding agents with built-in guardrails and secret redaction
+---
+
+The `liteclient` CLI runs your saved `.liteclient/` collections directly in Node.js — with zero VS Code dependency, built-in safety guardrails, automatic secret redaction, and compact output designed for both CI pipelines and AI coding agents.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `liteclient list [--dir .liteclient] [--format text\|json]` | List collections, requests, and environment variable names (never prints secret values) |
+| `liteclient run <collection> [options]` | Execute a collection, folder, or single request with variable chaining and `pm.test` assertions |
+| `liteclient curl <collection> <request> [--dir .liteclient]` | Export a saved request as a `curl` command with `{{variables}}` kept unexpanded |
+
+## Options for `run`
+
+| Flag | Description |
+| --- | --- |
+| `--dir <path>` | Storage directory (default: `.liteclient`) |
+| `--env <name\|id>` | Environment to use |
+| `--folder <name\|id>` | Run only requests inside a folder |
+| `--request <name\|id>` | Run a single request |
+| `--env-allowlist <a,b>` | Only allow running against the listed environments |
+| `--read-only` | Allow only `GET`, `HEAD`, and `OPTIONS` requests; block mutations |
+| `--delay-ms <ms>` | Delay between requests in milliseconds |
+| `--timeout-ms <ms>` | Per-request and script timeout in milliseconds |
+| `--include-body` | Include truncated response body in output (redacted) |
+| `--format <text\|json\|junit>` | Output format (default: `text`) |
+
+## Safety Guardrails & Secret Redaction
+
+The CLI is safe to run in automated environments by default:
+
+- **Environment allowlist:** Pass `--env-allowlist local,staging` to prevent accidental runs against production. Blocked environments exit immediately with code `2`.
+- **Read-only mode:** Pass `--read-only` to allow only `GET`, `HEAD`, and `OPTIONS`. Any mutation request (`POST`, `PUT`, `PATCH`, `DELETE`) is blocked and reported as failed.
+- **Secret redaction:** Values marked as `secret` in environments, globals, or collection variables are automatically replaced with `[REDACTED]` in errors, script output, URLs, and optional response body previews. `Authorization: Bearer/Basic` headers are also redacted.
+- **Unexpanded cURL export:** `liteclient curl` preserves `{{var}}` placeholders so exported commands never leak credentials.
+
+## Exit Codes
+
+- `0` — All executed requests and `pm.test` assertions passed
+- `1` — One or more requests, assertions, or guardrails failed
+- `2` — Invalid arguments, missing collection/environment, or blocked by `--env-allowlist`
+
+## CI Usage (JUnit XML)
+
+Generate JUnit XML test reports for GitHub Actions or other CI runners:
+
+```bash
+liteclient run "API" --env staging --env-allowlist staging --format junit > junit.xml
+```
+
+## AI Agent Integration (`SKILL.md`)
+
+Instead of loading verbose tool schemas into every prompt, LiteClient ships a compact agent skill at `skills/liteclient/SKILL.md`. It instructs coding agents to:
+
+1. Discover available collections and environments via `liteclient list --format json`
+2. Default to `--read-only --env-allowlist local,staging --format json`
+3. Run mutations only against local/staging when verifying a requested change
+4. Add `--include-body` only when debugging a failing assertion
+
+If your agent harness requires MCP, LiteClient also includes a thin optional stdio adapter (`liteclient-mcp`) that exposes the same four safe operations (`list`, `run`, `curl`, and redacted diagnostics) without duplicating runner logic.

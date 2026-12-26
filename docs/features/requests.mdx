@@ -60,6 +60,13 @@ This generates: `?page=1&limit=50&sort=created_at`
 
 Dollar-prefixed query keys are kept literal for APIs such as OData, so a key like `$filter` is sent as `$filter` rather than `%24filter`. Query values continue to use standard URL encoding.
 
+### Copy & Paste cURL
+
+LiteClient supports round-trip cURL directly from the URL bar:
+
+- **Paste to import:** Paste any `curl ...` command directly into the URL bar to populate the method, URL, query parameters, headers, body, and authentication (Bearer, Basic, etc.).
+- **Copy as cURL:** Click the **Copy as cURL** button in the URL bar to copy the current request as a shell-ready `curl` command. Secret variables such as `{{apiKey}}` stay unexpanded so you can safely share commands without leaking credentials.
+
 ## Headers
 
 Customize request headers with full control over keys and values.
