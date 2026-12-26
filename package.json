@@ -6,22 +6,47 @@
   "engines": {
     "vscode": "^1.90.0"
   },
-  "displayName": "LiteClient",
-  "description": "Fast, lightweight REST API client with native VS Code UX. No account, no bloat, no telemetry.",
+  "displayName": "LiteClient — REST API Client",
+  "description": "Fast, open-source REST API client for VS Code & Cursor. Postman & Thunder Client alternative with cURL, OAuth2, scripting & zero telemetry.",
+  "galleryBanner": {
+    "color": "#0f1115",
+    "theme": "dark"
+  },
   "categories": [
     "Testing",
-    "Programming Languages",
-    "Other"
+    "Programming Languages"
   ],
   "keywords": [
     "rest",
     "http",
     "client",
     "api",
+    "api-client",
+    "rest-client",
+    "http-client",
+    "api-testing",
     "postman",
+    "postman-alternative",
     "thunder-client",
+    "insomnia",
+    "bruno",
+    "curl",
+    "oauth",
+    "oauth2",
     "request",
-    "testing"
+    "testing",
+    "collections",
+    "json",
+    "local-first",
+    "open-source",
+    "cursor",
+    "antigravity",
+    "kiro",
+    "devin-desktop",
+    "windsurf",
+    "vscodium",
+    "cli",
+    "cookie-jar"
   ],
   "icon": "media/logo.png",
   "bugs": {
