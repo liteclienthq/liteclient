@@ -234,6 +234,8 @@ export class LcUrlBar extends LcBaseElement {
   @state() private showAutocomplete = false;
   @state() private autocompleteFilter = '';
   @state() private triggerStartPosition = -1;
+  @state() private curlCopied = false;
+  private curlCopiedTimer?: ReturnType<typeof setTimeout>;
 
   @query('lc-variable-autocomplete') private autocompleteEl?: LcVariableAutocomplete;
   @query('.url-input-wrapper input') private urlInput?: HTMLInputElement;
@@ -242,6 +244,23 @@ export class LcUrlBar extends LcBaseElement {
     super.connectedCallback();
     this.requestEnvironments();
     this.setupMessageListener();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this.curlCopiedTimer) {
+      clearTimeout(this.curlCopiedTimer);
+    }
+  }
+
+  public showCurlCopied() {
+    this.curlCopied = true;
+    if (this.curlCopiedTimer) {
+      clearTimeout(this.curlCopiedTimer);
+    }
+    this.curlCopiedTimer = setTimeout(() => {
+      this.curlCopied = false;
+    }, 1500);
   }
 
   private setupMessageListener() {
@@ -418,6 +437,24 @@ export class LcUrlBar extends LcBaseElement {
               <path d="M10.5 1.5v3h-5v-3"/>
               <path d="M5 8.5h6M5 11h4"/>
             </svg>
+          </button>
+          <button
+            class="icon-button"
+            @click=${() => this.dispatchEvent(new CustomEvent('copy-as-curl'))}
+            title=${this.curlCopied ? 'Copied as cURL' : 'Copy as cURL'}
+            aria-label=${this.curlCopied ? 'Copied as cURL' : 'Copy as cURL'}
+            style=${this.curlCopied ? 'color: var(--vscode-testing-iconPassed, #3fb950);' : ''}
+          >
+            ${this.curlCopied ? html`
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" />
+              </svg>
+            ` : html`
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 5l3 3-3 3" />
+                <path d="M7.5 11h6" />
+              </svg>
+            `}
           </button>
           <div class="env-selector" title="Select environment">
             <div class="env-select-wrapper">

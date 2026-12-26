@@ -9,6 +9,7 @@ import { LcBaseElement } from '../shared/base-element.js';
 import { onMessage, postMessage, type ExtensionMessage, type RequestBody, type AuthConfig, type ScriptTestResult, type ScriptConsoleEntry } from '../shared/messaging.js';
 import type { EnvironmentVariable } from '../../shared/models.js';
 import { serializeQueryParams } from '../../shared/queryParams.js';
+import { generateCurl } from '../../shared/curl.js';
 
 interface OriginalRequestState {
   method: string;
@@ -461,6 +462,31 @@ export class LcRequestPanel extends LcBaseElement {
   }
 
 
+  private async handleCopyAsCurl() {
+    const headersRecord: Record<string, string> = {};
+    this.requestHeaders.forEach(h => {
+      if (h.key && h.active) {
+        headersRecord[h.key] = h.value;
+      }
+    });
+
+    const command = generateCurl({
+      method: this.requestMethod,
+      url: this.requestUrl,
+      headers: headersRecord,
+      body: this.requestBody,
+      auth: this.requestAuth,
+    });
+
+    try {
+      await navigator.clipboard.writeText(command);
+      const urlBar = this.renderRoot?.querySelector('lc-url-bar') as { showCurlCopied?: () => void } | null;
+      urlBar?.showCurlCopied?.();
+    } catch {
+      // Ignore clipboard write failures in restricted webview contexts
+    }
+  }
+
   private handleResponse(message: { body: string; status: string; headers: Record<string, string>; cookies: ParsedCookie[]; time?: number; isError: boolean; testResults?: ScriptTestResult[]; consoleLogs?: ScriptConsoleEntry[]; scriptError?: string }) {
     this.loading = false;
     this.responseState = message.isError ? 'error' : 'success';
@@ -630,6 +656,7 @@ export class LcRequestPanel extends LcBaseElement {
           @url-change=${this.handleUrlChange}
           @send-request=${this.handleSendRequest}
           @save-request=${this.handleSaveRequest}
+          @copy-as-curl=${this.handleCopyAsCurl}
           @layout-toggle=${() => this.layout = this.layout === 'vertical' ? 'horizontal' : 'vertical'}
           @set-environment=${(e: CustomEvent) => {
         this.selectedEnvironmentId = e.detail.environmentId;
