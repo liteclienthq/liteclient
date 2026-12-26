@@ -70,25 +70,13 @@ LiteClient automatically detects the response content type and applies appropria
   </Tab>
 </Tabs>
 
-### Manual Formatting
+### Pretty / Raw Toggle & Large Response Protection
 
-Use the **Format** button in the response toolbar to manually trigger formatting:
+The floating frosted toolbar in the response editor gives you quick control over formatting and copying without obscuring text behind it:
 
-<Steps>
-  <Step title="Receive Response">
-    After sending a request, the response appears in the bottom panel.
-  </Step>
-  <Step title="Click Format">
-    If the automatic formatting doesn't trigger, click the **Format** button in the toolbar.
-  </Step>
-  <Step title="View Formatted Content">
-    The response is re-formatted with proper indentation and syntax highlighting.
-  </Step>
-</Steps>
-
-<Info>
-  Manual formatting is useful when the automatic detection doesn't recognize the content type correctly, or when you want to re-format minified responses.
-</Info>
+- **Pretty / Raw toggle:** Switch instantly between formatted, syntax-highlighted output (**Pretty**) and the unmodified response payload (**Raw**).
+- **Large response guard:** Responses larger than **1 MB** skip automatic formatting to keep the editor responsive, displaying a quiet inline note. You can still switch to **Pretty** manually whenever you need formatted output.
+- **Copy button:** A fixed-width icon button copies the response body to your clipboard and flips briefly to a checkmark without shifting the toolbar layout.
 
 ## Response Status
 
