@@ -34,6 +34,9 @@
   "homepage": "https://liteclient.com",
   "activationEvents": [],
   "main": "./dist/extension.js",
+  "bin": {
+    "liteclient": "./dist/cli.js"
+  },
   "contributes": {
     "customEditors": [
       {
@@ -312,6 +315,7 @@
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
     "test": "vscode-test",
+    "cli": "node dist/cli.js",
     "release": "bash scripts/release.sh",
     "release:dry": "bash scripts/release.sh --dry",
     "release:check": "bash scripts/release.sh --check"
