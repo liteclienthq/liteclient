@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0](https://github.com/liteclienthq/liteclient/compare/v0.19.7...v0.20.0) (2026-12-26)
+
+
+### Features
+
+* add Copy as cURL button to request URL bar ([#23](https://github.com/liteclienthq/liteclient/issues/23)) ([9b702e7](https://github.com/liteclienthq/liteclient/commit/9b702e7ed529620b3aeeb9df8888733a6a571189))
+* add liteclient CLI runner with guardrails, secret redaction, and agent SKILL.md ([#26](https://github.com/liteclienthq/liteclient/issues/26)) ([9577eb4](https://github.com/liteclienthq/liteclient/commit/9577eb463fc42016f0dac7bfb0419f228be0ce46))
+* add Pretty/Raw toggle, large-response guard, and frosted response toolbar ([#22](https://github.com/liteclienthq/liteclient/issues/22)) ([592105b](https://github.com/liteclienthq/liteclient/commit/592105bde5d0ee4935ed9053f3c6b31122ea1ddf))
+* add thin liteclient-mcp stdio adapter wrapping CLI runner ([#29](https://github.com/liteclienthq/liteclient/issues/29)) ([2a0bfd1](https://github.com/liteclienthq/liteclient/commit/2a0bfd1b9a69dda16a1ec21810cc241d933f451a))
+* paste cURL commands into URL bar to import requests ([#24](https://github.com/liteclienthq/liteclient/issues/24)) ([8300609](https://github.com/liteclienthq/liteclient/commit/83006090a7c756e9757111af430f62e2213f2e8e))
+
+
+### Bug Fixes
+
+* harden script runner timeouts, cancellation, and sendRequest callback handling ([#20](https://github.com/liteclienthq/liteclient/issues/20)) ([3ef0e65](https://github.com/liteclienthq/liteclient/commit/3ef0e655b8c8207ecd3a61f5614d78684c17b2d2))
+
 ## [0.19.7](https://github.com/liteclienthq/liteclient/compare/v0.19.6...v0.19.7) (2026-12-25)
 
 
