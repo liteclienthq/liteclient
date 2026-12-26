@@ -9,7 +9,7 @@ import { LcBaseElement } from '../shared/base-element.js';
 import { onMessage, postMessage, type ExtensionMessage, type RequestBody, type AuthConfig, type ScriptTestResult, type ScriptConsoleEntry } from '../shared/messaging.js';
 import type { EnvironmentVariable } from '../../shared/models.js';
 import { serializeQueryParams } from '../../shared/queryParams.js';
-import { generateCurl } from '../../shared/curl.js';
+import { generateCurl, type ParsedCurlRequest } from '../../shared/curl.js';
 
 interface OriginalRequestState {
   method: string;
@@ -462,6 +462,21 @@ export class LcRequestPanel extends LcBaseElement {
   }
 
 
+  private handleImportCurl(e: CustomEvent<{ request: ParsedCurlRequest }>) {
+    const req = e.detail.request;
+    this.requestMethod = req.method;
+    this.requestUrl = req.url;
+    this.requestHeaders = Object.entries(req.headers).map(([key, value]) => ({
+      key,
+      value,
+      active: true,
+    }));
+    this.requestBody = req.body;
+    this.requestAuth = req.auth ?? { type: 'none' };
+    this.updateParamsFromUrl();
+    this.updateDirtyState();
+  }
+
   private async handleCopyAsCurl() {
     const headersRecord: Record<string, string> = {};
     this.requestHeaders.forEach(h => {
@@ -657,6 +672,7 @@ export class LcRequestPanel extends LcBaseElement {
           @send-request=${this.handleSendRequest}
           @save-request=${this.handleSaveRequest}
           @copy-as-curl=${this.handleCopyAsCurl}
+          @import-curl=${this.handleImportCurl}
           @layout-toggle=${() => this.layout = this.layout === 'vertical' ? 'horizontal' : 'vertical'}
           @set-environment=${(e: CustomEvent) => {
         this.selectedEnvironmentId = e.detail.environmentId;

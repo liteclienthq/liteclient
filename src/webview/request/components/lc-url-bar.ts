@@ -6,6 +6,7 @@ import type { Environment } from '../../../shared/models.js';
 import type { EnvironmentVariable } from '../../../shared/models.js';
 import './lc-variable-autocomplete.js';
 import type { LcVariableAutocomplete, VariableItem } from './lc-variable-autocomplete.js';
+import { parseCurl } from '../../../shared/curl.js';
 
 @customElement('lc-url-bar')
 export class LcUrlBar extends LcBaseElement {
@@ -386,6 +387,20 @@ export class LcUrlBar extends LcBaseElement {
     });
   }
 
+  private handleUrlPaste(e: ClipboardEvent) {
+    const pasted = e.clipboardData?.getData('text/plain') || '';
+    const parsed = parseCurl(pasted);
+    if (!parsed) {
+      return;
+    }
+    e.preventDefault();
+    this.dispatchEvent(new CustomEvent('import-curl', {
+      detail: { request: parsed },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
   private handleAutocompleteClose() {
     this.showAutocomplete = false;
     this.triggerStartPosition = -1;
@@ -413,9 +428,10 @@ export class LcUrlBar extends LcBaseElement {
               type="text"
               .value=${this.url}
               @input=${this.handleUrlInput}
+              @paste=${this.handleUrlPaste}
               @keydown=${this.handleUrlKeydown}
               @blur=${() => setTimeout(() => this.handleAutocompleteClose(), 150)}
-              placeholder="Enter URL or paste text"
+              placeholder="Enter URL or paste cURL"
             />
             <lc-variable-autocomplete
               .variables=${this.variableItems}

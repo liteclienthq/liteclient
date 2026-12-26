@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { generateCurl } from '../shared/curl';
+import { generateCurl, parseCurl } from '../shared/curl';
 
 suite('cURL Generator', () => {
     test('generates simple GET command without redundant -X GET', () => {
@@ -112,5 +112,54 @@ suite('cURL Generator', () => {
         assert.ok(formData.includes(`-F 'name=report'`));
         assert.ok(formData.includes(`-F 'file=@doc.pdf'`));
         assert.ok(!formData.includes('skip=nope'));
+    });
+
+    test('parseCurl parses multiline POST JSON with bearer auth and escaped quotes', () => {
+        const parsed = parseCurl(`curl -X POST \\
+  'https://api.example.com/posts' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer my-token' \\
+  --data-raw '{"title":"it'\\''s working"}'`);
+
+        assert.ok(parsed);
+        assert.strictEqual(parsed.method, 'POST');
+        assert.strictEqual(parsed.url, 'https://api.example.com/posts');
+        assert.strictEqual(parsed.headers['Content-Type'], 'application/json');
+        assert.deepStrictEqual(parsed.auth, { type: 'bearer', bearer: { token: 'my-token' } });
+        assert.deepStrictEqual(parsed.body, {
+            mode: 'raw',
+            rawType: 'json',
+            value: `{"title":"it's working"}`,
+        });
+    });
+
+    test('parseCurl infers POST when body is provided without -X and respects -G', () => {
+        const post = parseCurl(`curl https://api.example.com/items -d '{"ok":true}'`);
+        assert.ok(post);
+        assert.strictEqual(post.method, 'POST');
+        assert.strictEqual(post.body.mode, 'raw');
+
+        const get = parseCurl(`curl -G https://api.example.com/search --data-urlencode 'q=hello world'`);
+        assert.ok(get);
+        assert.strictEqual(get.method, 'GET');
+        assert.strictEqual(get.body.mode, 'x-www-form-urlencoded');
+    });
+
+    test('parseCurl parses basic auth and form-data fields', () => {
+        const parsed = parseCurl(`curl -u admin:secret -F 'name=report' -F 'file=@doc.pdf' https://api.example.com/upload`);
+        assert.ok(parsed);
+        assert.deepStrictEqual(parsed.auth, { type: 'basic', basic: { username: 'admin', password: 'secret' } });
+        assert.strictEqual(parsed.body.mode, 'form-data');
+        if (parsed.body.mode === 'form-data') {
+            assert.strictEqual(parsed.body.rows.length, 2);
+            assert.strictEqual(parsed.body.rows[0].type, 'text');
+            assert.strictEqual(parsed.body.rows[1].type, 'file');
+            assert.strictEqual(parsed.body.rows[1].value, 'doc.pdf');
+        }
+    });
+
+    test('parseCurl returns null for normal URLs', () => {
+        assert.strictEqual(parseCurl('https://api.example.com/users'), null);
+        assert.strictEqual(parseCurl('curl'), null);
     });
 });
